@@ -2,7 +2,6 @@ import pytest
 from top2vec.top2vec import Top2Vec
 from sklearn.datasets import fetch_20newsgroups
 import numpy as np
-import tempfile
 import tensorflow_hub as hub
 
 # get 20 newsgroups data
@@ -559,20 +558,16 @@ def test_similar_words_index(top2vec_model):
 
 
 @pytest.mark.parametrize('top2vec_model', models)
-def test_save_load(top2vec_model):
+def test_save_load(top2vec_model, tmp_path):
+    path = str(tmp_path / "model")
     if top2vec_model.embedding_model == "custom":
         model = top2vec_model.embed
-        temp = tempfile.NamedTemporaryFile(mode='w+b')
-        top2vec_model.save(temp.name)
-        Top2Vec.load(temp.name)
-        temp.close()
-        top2vec_model.set_embedding_model(model)
 
-    else:
-        temp = tempfile.NamedTemporaryFile(mode='w+b')
-        top2vec_model.save(temp.name)
-        Top2Vec.load(temp.name)
-        temp.close()
+    top2vec_model.save(path)
+    Top2Vec.load(path)
+
+    if top2vec_model.embedding_model == "custom":
+        top2vec_model.set_embedding_model(model)
 
 
 @pytest.mark.parametrize('top2vec_model', models)
