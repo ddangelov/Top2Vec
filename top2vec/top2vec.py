@@ -15,6 +15,7 @@ import matplotlib.pyplot as plt
 from joblib import dump, load
 from sklearn.cluster import dbscan
 import tempfile
+from pathlib import Path
 from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.preprocessing import normalize
 from scipy.special import softmax
@@ -112,6 +113,23 @@ def contextual_top2vec_req(required_state: bool):
         return wrapper
 
     return decorator
+
+
+def _serialize_index(index):
+    # hnswlib opens the path itself. An open NamedTemporaryFile blocks this on Windows.
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "index.bin"
+        index.save_index(str(path))
+        return path.read_bytes()
+
+
+def _deserialize_index(data, vectors):
+    index = hnswlib.Index(space='ip', dim=vectors.shape[1])
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "index.bin"
+        path.write_bytes(data)
+        index.load_index(str(path), max_elements=vectors.shape[0])
+    return index
 
 
 def default_tokenizer(document):
@@ -911,28 +929,19 @@ class Top2Vec:
 
         # serialize document index so that it can be saved
         if self.documents_indexed:
-            temp = tempfile.NamedTemporaryFile(mode='w+b')
-            self.document_index.save_index(temp.name)
-            self.serialized_document_index = temp.read()
-            temp.close()
+            self.serialized_document_index = _serialize_index(self.document_index)
             document_index_temp = self.document_index
             self.document_index = None
 
         # serialize word index so that it can be saved
         if self.words_indexed:
-            temp = tempfile.NamedTemporaryFile(mode='w+b')
-            self.word_index.save_index(temp.name)
-            self.serialized_word_index = temp.read()
-            temp.close()
+            self.serialized_word_index = _serialize_index(self.word_index)
             word_index_temp = self.word_index
             self.word_index = None
 
         # serialize word index so that it can be saved
         if self.topics_indexed:
-            temp = tempfile.NamedTemporaryFile(mode='w+b')
-            self.topic_index.save_index(temp.name)
-            self.serialized_topic_index = temp.read()
-            temp.close()
+            self.serialized_topic_index = _serialize_index(self.topic_index)
             topic_index_temp = self.topic_index
             self.topic_index = None
 
@@ -963,13 +972,8 @@ class Top2Vec:
                                   "Try: pip install top2vec[indexing]\n\n"
                                   "Alternatively try: pip install hnswlib")
 
-            temp = tempfile.NamedTemporaryFile(mode='w+b')
-            temp.write(top2vec_model.serialized_document_index)
-            document_vectors = top2vec_model.document_vectors
-            top2vec_model.document_index = hnswlib.Index(space='ip',
-                                                         dim=document_vectors.shape[1])
-            top2vec_model.document_index.load_index(temp.name, max_elements=document_vectors.shape[0])
-            temp.close()
+            top2vec_model.document_index = _deserialize_index(
+                top2vec_model.serialized_document_index, top2vec_model.document_vectors)
             top2vec_model.serialized_document_index = None
 
         # load word index
@@ -980,13 +984,8 @@ class Top2Vec:
                                   "Try: pip install top2vec[indexing]\n\n"
                                   "Alternatively try: pip install hnswlib")
 
-            temp = tempfile.NamedTemporaryFile(mode='w+b')
-            temp.write(top2vec_model.serialized_word_index)
-            word_vectors = top2vec_model.word_vectors
-            top2vec_model.word_index = hnswlib.Index(space='ip',
-                                                     dim=word_vectors.shape[1])
-            top2vec_model.word_index.load_index(temp.name, max_elements=word_vectors.shape[0])
-            temp.close()
+            top2vec_model.word_index = _deserialize_index(
+                top2vec_model.serialized_word_index, top2vec_model.word_vectors)
             top2vec_model.serialized_word_index = None
 
         try:
@@ -998,13 +997,8 @@ class Top2Vec:
                                       "Try: pip install top2vec[indexing]\n\n"
                                       "Alternatively try: pip install hnswlib")
 
-                temp = tempfile.NamedTemporaryFile(mode='w+b')
-                temp.write(top2vec_model.serialized_topic_index)
-                topic_vectors = top2vec_model.topic_vectors
-                top2vec_model.topic_index = hnswlib.Index(space='ip',
-                                                          dim=topic_vectors.shape[1])
-                top2vec_model.topic_index.load_index(temp.name, max_elements=topic_vectors.shape[0])
-                temp.close()
+                top2vec_model.topic_index = _deserialize_index(
+                    top2vec_model.serialized_topic_index, top2vec_model.topic_vectors)
                 top2vec_model.serialized_topic_index = None
         except AttributeError:
             pass
